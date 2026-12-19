@@ -1,0 +1,21 @@
+{
+  "name": "opencode-plugin-searxng",
+  "version": "0.1.1",
+  "description": "SearXNG web search provider for OpenCode",
+  "type": "module",
+  "main": "./src/index.js",
+  "exports": {
+    ".": "./src/index.js"
+  },
+  "files": [
+    "src"
+  ],
+  "keywords": [
+    "opencode",
+    "opencode-plugin",
+    "searxng",
+    "websearch"
+  ],
+  "author": "He-Xun",
+  "license": "MIT"
+}
