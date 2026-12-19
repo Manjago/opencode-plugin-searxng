@@ -70,12 +70,17 @@ function toResults(payload, limit) {
     const title = typeof entry.title === 'string' && entry.title.trim() ? entry.title.trim() : undefined;
     const content = typeof entry.content === 'string' && entry.content.trim() ? entry.content.trim() : undefined;
     const published = typeof entry.publishedDate === 'string' ? Date.parse(entry.publishedDate) : NaN;
-    results.push({
+    // Omit missing fields instead of setting them to undefined: OpenCode's
+    // WebSearch.Result schema uses optionalKey, which rejects explicit
+    // undefined values and fails the whole search when a result (e.g. a
+    // SearXNG instant answer with empty content) lacks title or content.
+    const result = {
       url: entry.url,
-      title: title,
-      content: content,
       time: Number.isFinite(published) ? { published: published } : {},
-    });
+    };
+    if (title !== undefined) result.title = title;
+    if (content !== undefined) result.content = content;
+    results.push(result);
     if (results.length >= limit) break;
   }
   return results;

@@ -1,6 +1,6 @@
 {
   "name": "opencode-plugin-searxng",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "SearXNG web search provider for OpenCode",
   "type": "module",
   "main": "./src/index.js",
@@ -10,6 +10,17 @@
   "files": [
     "src"
   ],
+  "scripts": {
+    "test": "node --test"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Manjago/opencode-plugin-searxng.git"
+  },
+  "homepage": "https://github.com/Manjago/opencode-plugin-searxng#readme",
+  "bugs": {
+    "url": "https://github.com/Manjago/opencode-plugin-searxng/issues"
+  },
   "keywords": [
     "opencode",
     "opencode-plugin",
@@ -17,5 +28,11 @@
     "websearch"
   ],
   "author": "He-Xun",
+  "contributors": [
+    {
+      "name": "Kirill Temnenkov",
+      "url": "https://github.com/Manjago"
+    }
+  ],
   "license": "MIT"
 }

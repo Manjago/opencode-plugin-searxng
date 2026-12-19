@@ -1,29 +1,76 @@
 # opencode-plugin-searxng
 
-[SearXNG](https://github.com/searxng/searxng) as a web search provider for [OpenCode](https://opencode.ai).
+[SearXNG](https://github.com/searxng/searxng) as a web search provider for [OpenCode](https://opencode.ai) V2.
 
-SearXNG is a self-hosted metasearch engine, so this is web search with **no API key** and no query leaving your own network. It registers as a first-class provider next to exa, tavily, firecrawl, parallel and tinyfish.
+SearXNG is a self-hosted metasearch engine, so this is web search with **no API key** and no query leaving your own network. The plugin registers `searxng` as a first-class `websearch` provider next to exa, tavily, firecrawl, parallel and tinyfish.
+
+> **Patched fork (0.1.2).** This repository is based on the npm package
+> [`opencode-plugin-searxng@0.1.1`](https://www.npmjs.com/package/opencode-plugin-searxng)
+> by He-Xun (MIT) and adds a fix for searches failing when SearXNG returns a
+> result with an empty `title` or `content`. See [Bug fix](#bug-fix-in-012).
+
+## Bug fix in 0.1.2
+
+OpenCode validates `websearch` results with a schema whose optional fields behave
+like `Schema.optionalKey`: a key may be omitted, but if present it must have the
+declared type. Explicit `undefined` is rejected.
+
+Version `0.1.1` mapped empty SearXNG fields to `title: undefined` / `content: undefined`.
+SearXNG regularly returns entries with empty `content` (for example Yandex
+instant answers such as `GENANSWER_BSA`), so whenever one of those landed in the
+top 8 results, the whole search failed with the generic message:
+
+```
+Unable to search the web for <query>
+```
+
+even though `curl 'http://127.0.0.1:8888/search?q=...&format=json'` returned a
+valid 200 response.
+
+`0.1.2` omits missing fields instead of setting them to `undefined`:
+
+```js
+const result = {
+  url: entry.url,
+  time: Number.isFinite(published) ? { published: published } : {},
+};
+if (title !== undefined) result.title = title;
+if (content !== undefined) result.content = content;
+results.push(result);
+```
+
+The repository keeps the original 0.1.1 code in its first commit and the fix in
+the second one, so the diff is easy to review and upstream if the original source
+repository becomes public.
 
 ## Install
 
+This fork is not published to npm. Clone it and point OpenCode at the directory:
+
 ```sh
-opencode plugin add opencode-plugin-searxng
+git clone https://github.com/Manjago/opencode-plugin-searxng.git
 ```
 
-Then select it as the web search provider — in Settings → Web search, or in `opencode.jsonc`:
+Add the plugin and select the provider in `opencode.jsonc`:
 
 ```jsonc
 {
+  "plugins": [
+    {
+      "package": "/absolute/path/to/opencode-plugin-searxng",
+      "options": { "url": "http://127.0.0.1:8888" }
+    }
+  ],
   "websearch": { "provider": "searxng" }
 }
 ```
 
-If your OpenCode build doesn't have `opencode plugin add`, add the package manually: `npm install opencode-plugin-searxng` in the directory where your `opencode.jsonc` lives, then add it to the config:
+`package` must name the plugin **directory** (it contains `package.json` with
+`main`/`exports`). Restart OpenCode after changing the config, then confirm in the
+log that the plugin loaded from your clone:
 
-```jsonc
-{
-  "plugins": [{ "package": "opencode-plugin-searxng" }]
-}
+```sh
+grep 'loading plugin' ~/.local/share/opencode/log/opencode.log | grep -i searxng | tail -3
 ```
 
 ## Configure the server
@@ -35,17 +82,20 @@ The account is a server URL, not an API key. Three ways to set it (first match w
 
    ```jsonc
    {
-     "plugins": [{ "package": "opencode-plugin-searxng", "options": { "url": "http://localhost:8088" } }]
+     "plugins": [{ "package": "/absolute/path/to/opencode-plugin-searxng", "options": { "url": "http://127.0.0.1:8888" } }]
    }
    ```
 
 3. **`SEARXNG_URL`** environment variable
 
-Bare hosts like `localhost:8088` default to `http://`, and trailing slashes are trimmed, so what you type in the URL field works as expected.
+Bare hosts like `localhost:8088` default to `http://`, and trailing slashes are
+trimmed, so what you type in the URL field works as expected.
 
 ## Requirement: the instance must publish the JSON format
 
-The provider queries `GET {server}/search?q=...&format=json`. If the instance doesn't allow the JSON format, SearXNG answers **403**. Enable it in the instance's `settings.yml`:
+The provider queries `GET {server}/search?q=...&format=json&safesearch=0`. If the
+instance doesn't allow the JSON format, SearXNG answers **403**. Enable it in the
+instance's `settings.yml`:
 
 ```yaml
 search:
@@ -56,29 +106,36 @@ search:
 
 ### About public instances
 
-Most public SearXNG instances deliberately leave the JSON format off (anti-scraping), so they will answer 403. Before wiring one up, check it:
+Most public SearXNG instances deliberately leave the JSON format off (anti-scraping),
+so they will answer 403. Before wiring one up, check it:
 
 ```sh
 curl -sS 'https://your-instance.example/search?q=test&format=json' -o /dev/null -w '%{http_code}\n'
 ```
 
-`200` = usable, `403` = JSON disabled. A self-hosted instance (docker/podman, one `settings.yml` line) is the reliable route.
+## Options
 
-## Behavior
+| Option | Description | Default |
+|---|---|---|
+| `url` | SearXNG server URL (bare host allowed) | `SEARXNG_URL` |
+| `limit` (per request) | Results returned, clamped to 1..20 | 8 |
 
-- `GET {server}/search?q=...&format=json&safesearch=0`, 20-second timeout
-- Results mapped to OpenCode's search shape: `url`, `title`, `content`, `time.published`
-- Entries without a URL are dropped; the first 8 results are kept
-- A 403 reports *"enable `json` in `search.formats`"* instead of failing opaquely; a missing URL reports how to configure the server
+## Tests
 
-## Known limitation
+No dependencies; uses the built-in Node test runner:
 
-Providers registered by plugins don't take part in the 429 rate-limit cooldown / provider failover (see [anomalyco/opencode#58327](https://github.com/anomalyco/opencode/issues/58327)). With a single self-hosted server this rarely matters.
+```sh
+npm test
+```
 
-## Relationship to the built-in provider
+## Origin and credits
 
-Anomalyco/opencode#59138 proposes the same provider built into core. If it lands, the provider id stays `searxng`: delete this plugin from your config and keep `websearch.provider: "searxng"` unchanged.
+- Original npm package: `opencode-plugin-searxng@0.1.1`, author He-Xun, MIT.
+- Discussion: [anomalyco/opencode#58406](https://github.com/anomalyco/opencode/issues/58406)
+  and [anomalyco/opencode#59138](https://github.com/anomalyco/opencode/pull/59138)
+  (built-in provider proposal, not merged).
+- The original `LICENSE` (`Copyright (c) 2026 He-Xun`) is preserved.
 
 ## License
 
-MIT
+MIT — see [LICENSE](LICENSE).
