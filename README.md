@@ -4,12 +4,15 @@
 
 SearXNG is a self-hosted metasearch engine, so this is web search with **no API key** and no query leaving your own network. The plugin registers `searxng` as a first-class `websearch` provider next to exa, tavily, firecrawl, parallel and tinyfish.
 
-> **Patched fork (0.1.2).** This repository is based on the npm package
+> **Patched fork (0.1.3).** This repository is based on the npm package
 > [`opencode-plugin-searxng@0.1.1`](https://www.npmjs.com/package/opencode-plugin-searxng)
-> by He-Xun (MIT) and adds a fix for searches failing when SearXNG returns a
-> result with an empty `title` or `content`. See [Bug fix](#bug-fix-in-012).
+> by He-Xun (MIT). It fixes the 0.1.1 schema bug and adds result filtering,
+> request throttling, per-language engine selection and local statistics.
+> See [Changes](#changes).
 
-## Bug fix in 0.1.2
+## Changes
+
+### 0.1.2 — empty title/content fix
 
 OpenCode validates `websearch` results with a schema whose optional fields behave
 like `Schema.optionalKey`: a key may be omitted, but if present it must have the
@@ -27,21 +30,32 @@ Unable to search the web for <query>
 even though `curl 'http://127.0.0.1:8888/search?q=...&format=json'` returned a
 valid 200 response.
 
-`0.1.2` omits missing fields instead of setting them to `undefined`:
+`0.1.2` omits missing fields instead of setting them to `undefined`.
 
-```js
-const result = {
-  url: entry.url,
-  time: Number.isFinite(published) ? { published: published } : {},
-};
-if (title !== undefined) result.title = title;
-if (content !== undefined) result.content = content;
-results.push(result);
-```
+### 0.1.3 — filtering, throttling, engine selection, statistics
 
-The repository keeps the original 0.1.1 code in its first commit and the fix in
-the second one, so the diff is easy to review and upstream if the original source
-repository becomes public.
+- **Junk filtering** before the result limit is applied:
+  - URLs must be `http`/`https` with a non-empty host (`http:///go/v1/...` is dropped);
+  - Yandex instant-answer pseudo-results (`genanswer_fake_`, `ecom_group_`,
+    `currency_converter`) are dropped;
+  - dictionary/translation pages (Yandex Translate, Reverso, Glosbe, Wooordhunt,
+    Kartaslov, Cambridge Dictionary, Wiktionary) are dropped;
+  - results with neither title nor content are dropped;
+  - duplicate URLs are collapsed.
+- **Request throttling**: at most 2 concurrent SearXNG requests and a 300 ms
+  minimum gap between request starts, so a batch of parallel tool calls does not
+  hammer search engines into suspension.
+- **Per-language engine exclusion**: for queries without Cyrillic, the plugin
+  reads enabled `general` engines from `/config` (cached for 5 minutes) and
+  passes `engines=` without the configured excluded engines (default: `yandex`).
+  Cyrillic queries keep all engines.
+- **Monthly JSONL statistics** (best effort, never breaks search):
+  `~/.local/state/opencode/searxng-stats-YYYY-MM.jsonl`, mode 0600. Records a
+  truncated query (200 chars), duration, HTTP status/error, raw/returned counts,
+  drop counters and `unresponsive_engines`.
+- **Descriptive empty-result error**: if there are zero results and
+  `unresponsive_engines` is non-empty, the provider reports which engines are
+  unavailable and why instead of silently returning an empty list.
 
 ## Install
 
@@ -119,6 +133,19 @@ curl -sS 'https://your-instance.example/search?q=test&format=json' -o /dev/null 
 |---|---|---|
 | `url` | SearXNG server URL (bare host allowed) | `SEARXNG_URL` |
 | `limit` (per request) | Results returned, clamped to 1..20 | 8 |
+| `excludeEnginesForLatin` | Engines excluded via `engines=` for queries without Cyrillic; `[]` disables | `["yandex"]` |
+| `maxConcurrent` | Max concurrent SearXNG search requests | `2` |
+| `minIntervalMs` | Minimum gap between request starts, ms | `300` |
+| `stats` | Write monthly JSONL statistics | `true` |
+| `statsDir` | Directory for `searxng-stats-YYYY-MM.jsonl` | `~/.local/state/opencode` |
+
+## Statistics
+
+Each search appends one line to `~/.local/state/opencode/searxng-stats-YYYY-MM.jsonl`:
+
+```json
+{"ts":"2026-12-20T10:00:00.000Z","query":"...","durationMs":412,"httpStatus":200,"error":null,"rawCount":70,"returnedCount":8,"dropped":{"invalidUrl":12,"pseudo":2,"empty":0,"duplicate":3},"unresponsive":[]}
+```
 
 ## Tests
 
